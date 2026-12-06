@@ -1,4 +1,4 @@
-import type { AssistantContentBlock, AssistantMessage, ThinkingContent, ToolCallContent } from "./types";
+import type { AgentMessage, AssistantContentBlock, AssistantMessage, CustomMessage, ThinkingContent, ToolCallContent } from "./types";
 
 export interface DisplayOptions {
   isStreaming?: boolean;
@@ -52,4 +52,20 @@ export function splitFinalAssistantBlocks(
 
 export function countToolCallBlocks(blocks: AssistantContentBlock[]): number {
   return blocks.filter((block): block is ToolCallContent => block.type === "toolCall").length;
+}
+
+/**
+ * True where a new turn starts in the transcript. A turn usually starts with a user message, but
+ * pi also starts one by itself after the agent stopped, for instance to deliver a background job's
+ * result or a todo reminder. Without that boundary, the next turn's answer becomes the group's
+ * final answer and folds the earlier, finished answer into the collapsed process details.
+ */
+export function isTurnStart(messages: AgentMessage[], idx: number): boolean {
+  const message = messages[idx];
+  if (message.role === "user") return true;
+  if (message.role !== "custom") return false;
+  if ((message as CustomMessage).customType === "compaction") return true;
+  const previous = idx > 0 ? messages[idx - 1] : undefined;
+  // A message pi delivers mid-turn follows a tool result, and belongs to that turn.
+  return previous?.role === "assistant" && (previous as AssistantMessage).stopReason !== "toolUse";
 }

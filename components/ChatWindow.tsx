@@ -7,7 +7,6 @@ import type {
   AssistantMessage,
   BashExecutionMessage,
   BlockingExtensionUiRequest,
-  CustomMessage,
   ExtensionUiRequest,
   SessionInfo,
   SessionTreeNode,
@@ -17,7 +16,7 @@ import type {
 } from "@/lib/types";
 import { normalizeCustomPanelLines, parseAnsiLine } from "@/lib/ansi";
 import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
-import { countToolCallBlocks, getAssistantErrorMessage, getDisplayableAssistantBlocks, splitFinalAssistantBlocks, type DisplayOptions } from "@/lib/message-display";
+import { countToolCallBlocks, getAssistantErrorMessage, getDisplayableAssistantBlocks, isTurnStart, splitFinalAssistantBlocks, type DisplayOptions } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
@@ -133,11 +132,6 @@ function hasDisplayableProcessMessage(message: AgentMessage, options: DisplayOpt
 // final answer with no user message left to anchor them. Treat a compaction
 // summary as an anchor too, otherwise every post-compaction message renders
 // standalone and never collapses.
-function isGroupAnchor(message: AgentMessage): boolean {
-  if (message.role === "user") return true;
-  return message.role === "custom" && (message as CustomMessage).customType === "compaction";
-}
-
 function withAssistantBlocks(
   message: AssistantMessage,
   content: AssistantContentBlock[],
@@ -560,7 +554,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
               // compaction summary when compaction has replaced it mid-turn.
               let lastAnchorIdx = -1;
               for (let i = messages.length - 1; i >= 0; i--) {
-                if (isGroupAnchor(messages[i])) { lastAnchorIdx = i; break; }
+                if (isTurnStart(messages, i)) { lastAnchorIdx = i; break; }
               }
 
               const renderMessage = (idx: number, options: { keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[] } = {}): ReactNode => {
@@ -608,8 +602,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
 
               const rendered: ReactNode[] = [];
               for (let idx = 0; idx < messages.length;) {
-                const msg = messages[idx];
-                if (!isGroupAnchor(msg)) {
+                if (!isTurnStart(messages, idx)) {
                   rendered.push(renderMessage(idx));
                   idx += 1;
                   continue;
@@ -617,7 +610,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
 
                 const userIdx = idx;
                 let endIdx = userIdx + 1;
-                while (endIdx < messages.length && !isGroupAnchor(messages[endIdx])) endIdx += 1;
+                while (endIdx < messages.length && !isTurnStart(messages, endIdx)) endIdx += 1;
 
                 const finalAssistantIdx = findFinalAssistantIndex(messages, userIdx, endIdx, displayOptions);
 
